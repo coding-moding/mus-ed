@@ -25,7 +25,7 @@ object StaffLayouts {
     val height = canvasHeight.coerceAtLeast(1).toFloat()
     val usable = (height - TOP_MARGIN - BOTTOM_MARGIN).coerceAtLeast(1f)
     val blockHeight = usable / staffCount
-    val staffHeight = blockHeight * 0.78f
+    val staffHeight = blockHeight / 2f
     val lineSpacing = staffHeight / 4f
     val firstTop = TOP_MARGIN + (blockHeight - staffHeight) / 2f
     return List(staffCount) { index ->

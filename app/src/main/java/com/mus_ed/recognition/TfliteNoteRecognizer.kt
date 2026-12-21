@@ -101,7 +101,8 @@ class TfliteNoteRecognizer(context: Context) : AutoCloseable {
       startBeat = startBeat,
       pitch = Pitch(midi),
       duration = duration,
-      stemUp = finalStemUp
+      stemUp = finalStemUp,
+      weight = 1f
     )
   }
 

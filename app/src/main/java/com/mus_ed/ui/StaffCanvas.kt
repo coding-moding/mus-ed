@@ -6,9 +6,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,9 +45,14 @@ fun MultiStaffCanvas(
           val down = awaitFirstDown(requireUnconsumed = false)
           val positions = mutableMapOf<PointerId, Offset>()
           positions[down.id] = down.position
+          var gestureType: PointerType = down.type
 
           var strokeActive = false
           var lastModel: Offset? = null
+          var pinching = false
+          var pinchPrevSpan = 0f
+          var pinchPrevZoom = 1f
+          var pinchCenterModel = Offset.Zero
 
           fun toModel(screen: Offset): Offset {
             val z = editor.zoom
@@ -64,7 +74,6 @@ fun MultiStaffCanvas(
               } else {
                 editor.cancelCurrentStroke()
               }
-              break
             }
 
             changes.forEach { change ->
@@ -76,19 +85,56 @@ fun MultiStaffCanvas(
             }
 
             if (positions.size == 1) {
-              val change = pressed.firstOrNull { c -> c.id in positions }
-              if (change != null) {
-                val model = toModel(change.position)
-                if (!strokeActive) {
-                  editor.startStroke(model)
-                  strokeActive = true
-                  lastModel = model
-                } else {
-                  val last = lastModel
-                  if (last == null || (model - last).getDistance() > 1.2f) {
-                    editor.extendStroke(model)
+              val isDrawingGesture = when {
+                editor.useStylus -> gestureType == PointerType.Stylus || gestureType == PointerType.Eraser
+                else -> gestureType == PointerType.Touch
+              }
+              if (isDrawingGesture) {
+                val change = pressed.firstOrNull { c -> c.id in positions }
+                if (change != null) {
+                  val model = toModel(change.position)
+                  if (!strokeActive) {
+                    editor.startStroke(model)
+                    strokeActive = true
                     lastModel = model
+                  } else {
+                    val last = lastModel
+                    if (last == null || (model - last).getDistance() > 1.2f) {
+                      editor.extendStroke(model)
+                      lastModel = model
+                    }
                   }
+                }
+              }
+            } else if (positions.size >= 2) {
+              val entries = positions.entries.toList()
+              if (entries.size >= 2) {
+                if (!pinching) {
+                  val p1 = entries[0].value
+                  val p2 = entries[1].value
+                  pinchCenterModel = Offset(
+                    (toModel(p1).x + toModel(p2).x) / 2f,
+                    (toModel(p1).y + toModel(p2).y) / 2f
+                  )
+                  pinchPrevSpan = (p2 - p1).getDistance().coerceAtLeast(1f)
+                  pinchPrevZoom = editor.zoom
+                  pinching = true
+                }
+                if (pinching) {
+                  val p1 = entries[0].value
+                  val p2 = entries[1].value
+                  val span = (p2 - p1).getDistance().coerceAtLeast(1f)
+                  val newZoom = (pinchPrevZoom * (span / pinchPrevSpan)).coerceIn(0.5f, 4f)
+                  editor.updateZoom(newZoom)
+                  val currentMidpoint = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
+                  editor.updatePan(
+                    Offset(
+                      currentMidpoint.x - pinchCenterModel.x * newZoom,
+                      currentMidpoint.y - pinchCenterModel.y * newZoom
+                    )
+                  )
+                  pinchPrevSpan = span
+                  pinchPrevZoom = newZoom
                 }
               }
             }
@@ -163,12 +209,38 @@ private fun DrawScope.drawNote(
   val top = y - headHeight / 2f
   val headSize = Size(headWidth, headHeight)
 
-  drawOval(color = Color.Black, topLeft = Offset(left, top), size = headSize)
+  val segments = 32
+  val step = 2f * PI / segments
+  val rx = headWidth / 2f
+  val ry = headHeight / 2f
+  val angle = -45f
+  val a = angle * PI / 180f
+  val cosA = cos(a).toFloat()
+  val sinA = sin(a).toFloat()
+  var prev: Offset? = null
+  for (i in 0..segments) {
+    val t = i * step
+    val lx = (rx * cos(t)).toFloat()
+    val ly = (ry * sin(t)).toFloat()
+    val p = Offset(
+      (x + lx * cosA - ly * sinA).toFloat(),
+      (y + lx * sinA + ly * cosA).toFloat()
+    )
+    if (prev != null) {
+      drawLine(
+        color = Color.Black,
+        start = prev!!,
+        end = p,
+        strokeWidth = 2f
+      )
+    }
+    prev = p
+  }
 
   if (note.duration == NoteDuration.WHOLE) return
 
   val stemLength = lineSpacing * 3.2f
-  val stemX = if (note.stemUp) x + headWidth * 0.35f else x - headWidth * 0.35f
+  val stemX = if (note.stemUp) x + headWidth / 2f else x - headWidth / 2f
   val stemEndY = if (note.stemUp) y - stemLength else y + stemLength
   drawLine(
     color = Color.Black,

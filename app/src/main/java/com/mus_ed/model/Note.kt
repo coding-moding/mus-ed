@@ -45,7 +45,8 @@ data class Note(
   val startBeat: Float,
   val pitch: Pitch,
   val duration: NoteDuration,
-  val stemUp: Boolean
+  val stemUp: Boolean,
+  val weight: Float = 1f
 )
 
 data class Stroke(
