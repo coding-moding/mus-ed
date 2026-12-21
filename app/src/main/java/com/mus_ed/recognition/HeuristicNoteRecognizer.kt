@@ -4,11 +4,12 @@ import com.mus_ed.model.Note
 import com.mus_ed.model.NoteDuration
 import com.mus_ed.model.Pitch
 import com.mus_ed.model.Stroke
+import com.mus_ed.model.StaffLayout
 import com.mus_ed.model.StaffLayouts
 import kotlin.math.roundToInt
 
-class HeuristicNoteRecognizer : NoteRecognitionEngine {
-  override suspend fun recognize(
+class HeuristicNoteRecognizer {
+  suspend fun recognize(
     stroke: Stroke,
     layouts: List<StaffLayout>,
     canvasWidth: Float

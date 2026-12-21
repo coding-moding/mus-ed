@@ -50,12 +50,13 @@ object MusicXmlExporter {
   private fun appendPart(builder: StringBuilder, notes: List<Note>) {
     val segments = buildSegments(notes)
     val noteSegments = segments.filter { it.note != null }.groupBy { it.note!!.id }
-    val counts = noteSegments.mapValues { _, segmentsForNote -> segmentsForNote.size }
-    val firstStarts = noteSegments.mapValues { _, segmentsForNote ->
-      segmentsForNote.minOf { it.startBeat }
-    }
-    val lastEnds = noteSegments.mapValues { _, segmentsForNote ->
-      segmentsForNote.maxOf { it.startBeat + it.durationBeats }
+    val counts = mutableMapOf<Long, Int>()
+    val firstStarts = mutableMapOf<Long, Float>()
+    val lastEnds = mutableMapOf<Long, Float>()
+    for ((id, list) in noteSegments) {
+      counts[id] = list.size
+      firstStarts[id] = list.minOf { it.startBeat }
+      lastEnds[id] = list.maxOf { it.startBeat + it.durationBeats }
     }
     val lastEnd = segments.maxOfOrNull { it.startBeat + it.durationBeats } ?: 4f
     val measureCount = ceil(lastEnd / BEATS_PER_MEASURE).toInt().coerceAtLeast(1)

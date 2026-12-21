@@ -91,25 +91,27 @@ class PlaybackEngine {
 
   private fun render(notes: List<Note>, tempoBpm: Int): ShortArray {
     val safeTempo = tempoBpm.coerceIn(1, 400)
-    val secondsPerBeat = 60f / safeTempo
+    val secondsPerBeat = 60f / safeTempo.toFloat()
     val endBeat = notes.maxOfOrNull { it.startBeat + it.duration.beats } ?: 0f
     val durationSeconds = (endBeat * secondsPerBeat + 0.4f).coerceAtLeast(0.25f)
     val sampleRate = 44100
-    val totalSamples = (durationSeconds * sampleRate).toInt()
+    val sampleRateF = sampleRate.toFloat()
+    val totalSamples = (durationSeconds * sampleRateF).toInt()
     val buffer = ShortArray(totalSamples)
 
     for (note in notes) {
-      val startSample = (note.startBeat * secondsPerBeat * sampleRate).toInt()
-      val noteSamples = (note.duration.beats * secondsPerBeat * sampleRate).toInt()
+      val startSample = (note.startBeat * secondsPerBeat * sampleRateF).toInt()
+      val noteSamples = (note.duration.beats * secondsPerBeat * sampleRateF).toInt()
       if (noteSamples <= 0) continue
-      val frequency = 440f * 2f.pow((note.pitch.midi - 69) / 12f)
+      val semitones = (note.pitch.midi - 69).toFloat() / 12f
+      val frequency = 440f * 2f.pow(semitones)
 
       for (i in 0 until noteSamples) {
         val index = startSample + i
         if (index < 0 || index >= totalSamples) continue
-        val progress = i.toFloat() / noteSamples
+        val progress = i.toFloat() / noteSamples.toFloat()
         val envelope = envelope(progress)
-        val value = sin(PI * 2f * frequency * i.toFloat() / sampleRate) * 0.22f * envelope
+        val value = sin(PI * 2f * frequency * i.toFloat() / sampleRateF) * 0.22f * envelope
         val mixed = buffer[index].toInt() + value.toInt()
         buffer[index] = mixed.coerceIn(-32768, 32767).toShort()
       }

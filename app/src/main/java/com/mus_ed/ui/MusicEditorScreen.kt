@@ -200,7 +200,6 @@ private fun EditorControls(
   ) {
     FloatingActionButton(
       onClick = editor::togglePlayback,
-      enabled = !isPreparing
     ) {
       Icon(
         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -260,7 +259,7 @@ private fun SettingsDialog(
         Text("${stringResource(R.string.staves)}: ${editor.staffCount}")
         Slider(
           value = editor.staffCount.toFloat(),
-          onValueChange = { editor.setStaffCount(it.toInt()) },
+          onValueChange = { editor.updateStaffCount(it.toInt()) },
           valueRange = 2f..6f,
           steps = 4
         )

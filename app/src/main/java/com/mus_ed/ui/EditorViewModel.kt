@@ -83,7 +83,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     activeRecognitionCount.value += 1
     val job = viewModelScope.launch {
       try {
-        delay(recognitionDelayMs)
+        delay(recognitionDelayMs.toLong())
         val layouts = StaffLayouts.compute(canvasSize.value.height, staffCount)
         val note = withContext(Dispatchers.Default) {
           recognitionEngine.recognize(stroke, layouts, canvasSize.value.width.toFloat())
@@ -164,7 +164,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     isPlaying.value = false
   }
 
-  fun setStaffCount(count: Int) {
+  fun updateStaffCount(count: Int) {
     val newCount = count.coerceIn(2, 6)
     if (newCount == staffCount) return
     notes.removeAll { it.staffIndex >= newCount }
