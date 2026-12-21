@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -30,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +42,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -98,18 +104,20 @@ fun MusicEditorScreen() {
     ) {
       MultiStaffCanvas(editor = editor)
       if (editor.activeRecognitionCount.value > 0) {
-        Text(
-          text = "Recognizing...",
+        Box(
           modifier = Modifier
             .align(Alignment.TopEnd)
-            .padding(12.dp),
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+            .padding(12.dp)
+            .size(8.dp)
+            .clip(CircleShape),
+          contentAlignment = Alignment.Center
+        ) {
+          Box(
+            modifier = Modifier.fillMaxSize().background(Color.Green)
+          )
+        }
       }
     }
-
-    EditorControls(editor = editor, onExport = export)
   }
 
   if (showSettings) {
@@ -124,34 +132,38 @@ private fun EditorToolbar(
   onOpenSettings: () -> Unit
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
+  val isPlaying by editor.isPlaying
 
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(start = 8.dp, end = 4.dp, top = 4.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Text(
-      text = "MusEd",
-      style = MaterialTheme.typography.titleLarge,
-      modifier = Modifier.padding(vertical = 8.dp)
-    )
-    Spacer(Modifier.weight(1f))
-    IconButton(onClick = onOpenSettings) {
-      Icon(
-        imageVector = Icons.Filled.Settings,
-        contentDescription = stringResource(R.string.settings)
+  Box(modifier = Modifier.fillMaxWidth()) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 8.dp, end = 4.dp, top = 4.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = "MusEd",
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(vertical = 8.dp)
       )
-    }
-    IconButton(onClick = { menuExpanded = true }) {
-      Icon(
-        imageVector = Icons.Filled.MoreVert,
-        contentDescription = stringResource(R.string.options)
-      )
+      Spacer(Modifier.weight(1f))
+      IconButton(onClick = onOpenSettings) {
+        Icon(
+          imageVector = Icons.Filled.Settings,
+          contentDescription = stringResource(R.string.settings)
+        )
+      }
+      IconButton(onClick = { menuExpanded = true }) {
+        Icon(
+          imageVector = Icons.Filled.MoreVert,
+          contentDescription = stringResource(R.string.options)
+        )
+      }
     }
     DropdownMenu(
       expanded = menuExpanded,
-      onDismissRequest = { menuExpanded = false }
+      onDismissRequest = { menuExpanded = false },
+      modifier = Modifier.align(Alignment.TopEnd)
     ) {
       DropdownMenuItem(
         text = { Text(stringResource(R.string.settings)) },
@@ -168,6 +180,13 @@ private fun EditorToolbar(
         }
       )
       DropdownMenuItem(
+        text = { Text(if (isPlaying) stringResource(R.string.pause) else stringResource(R.string.play)) },
+        onClick = {
+          menuExpanded = false
+          editor.togglePlayback()
+        }
+      )
+      DropdownMenuItem(
         text = {
           Text(
             stringResource(R.string.clear_all),
@@ -179,62 +198,17 @@ private fun EditorToolbar(
           editor.clearAll()
         }
       )
-    }
-  }
-}
-
-@Composable
-private fun EditorControls(
-  editor: EditorViewModel,
-  onExport: () -> Unit
-) {
-  val isPlaying by editor.isPlaying
-  val isPreparing by editor.isPreparingPlayback
-
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly
-  ) {
-    FloatingActionButton(
-      onClick = editor::togglePlayback,
-    ) {
-      Icon(
-        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play)
+      DropdownMenuItem(
+        text = { Text(stringResource(R.string.stylus)) },
+        trailingIcon = {
+          Switch(
+            checked = editor.useStylusOnly,
+            onCheckedChange = { editor.updateUseStylusOnly(it) }
+          )
+        },
+        onClick = {}
       )
     }
-    IconButton(onClick = { editor.zoomBy(1.2f) }) {
-      Icon(
-        imageVector = Icons.Filled.ZoomIn,
-        contentDescription = stringResource(R.string.zoom_in)
-      )
-    }
-    IconButton(onClick = { editor.zoomBy(1f / 1.2f) }) {
-      Icon(
-        imageVector = Icons.Filled.ZoomOut,
-        contentDescription = stringResource(R.string.zoom_out)
-      )
-    }
-    IconButton(onClick = onExport) {
-      Icon(
-        imageVector = Icons.Filled.Save,
-        contentDescription = stringResource(R.string.save_musicxml)
-      )
-    }
-  }
-
-  if (isPreparing) {
-    Text(
-      text = "Preparing playback...",
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(bottom = 4.dp),
-      style = MaterialTheme.typography.labelSmall,
-      textAlign = androidx.compose.ui.text.style.TextAlign.Center
-    )
   }
 }
 

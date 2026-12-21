@@ -38,6 +38,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private set
   var pan by mutableStateOf(Offset.Zero)
     private set
+  var useStylusOnly by mutableStateOf(false)
+    private set
 
   val canvasSize = mutableStateOf(IntSize.Zero)
   val notes = mutableStateListOf<Note>()
@@ -50,13 +52,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
   private var nextStrokeId = 1L
   private var nextNoteId = 1L
-  private val recognitionJobs = mutableMapOf<Long, Job>()
+  private var pendingRecognitionJob: Job? = null
 
   fun onCanvasSize(size: IntSize) {
     canvasSize.value = size
   }
 
   fun startStroke(position: Offset) {
+    pendingRecognitionJob?.cancel()
+    pendingRecognitionJob = null
     currentStroke = Stroke(nextStrokeId++, listOf(position))
   }
 
@@ -75,36 +79,55 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val stroke = currentStroke ?: return
     currentStroke = null
     pendingStrokes.add(stroke)
-    recognizeStroke(stroke)
+    scheduleRecognition()
   }
 
-  private fun recognizeStroke(stroke: Stroke) {
-    if (recognitionJobs.containsKey(stroke.id)) return
-    activeRecognitionCount.value += 1
+  private fun scheduleRecognition() {
+    pendingRecognitionJob?.cancel()
+    if (pendingStrokes.isEmpty()) return
     val job = viewModelScope.launch {
+      var recognitionStarted = false
       try {
         delay(recognitionDelayMs.toLong())
+        recognitionStarted = true
+        activeRecognitionCount.value += 1
+        val strokes = pendingStrokes.toList()
+        pendingStrokes.clear()
+        if (strokes.isEmpty()) return@launch
+        val combined = Stroke(nextStrokeId++, strokes.flatMap { it.points })
         val layouts = StaffLayouts.compute(canvasSize.value.height, staffCount)
         val note = withContext(Dispatchers.Default) {
-          recognitionEngine.recognize(stroke, layouts, canvasSize.value.width.toFloat())
+          recognitionEngine.recognize(combined, layouts, canvasSize.value.width.toFloat())
         }
-        pendingStrokes.remove(stroke)
-        notes.add(note.copy(id = nextNoteId++))
+        if (note != null) {
+          notes.add(note.copy(id = nextNoteId++))
+        }
       } catch (t: Throwable) {
-        pendingStrokes.remove(stroke)
-        val layouts = StaffLayouts.compute(canvasSize.value.height, staffCount)
-        val note = fallbackRecognizer.recognize(
-          stroke,
-          layouts,
-          canvasSize.value.width.toFloat()
-        )
-        notes.add(note.copy(id = nextNoteId++))
+        if (recognitionStarted) {
+          activeRecognitionCount.value = (activeRecognitionCount.value - 1).coerceAtLeast(0)
+        }
+        val strokes = pendingStrokes.toList()
+        pendingStrokes.clear()
+        if (strokes.isNotEmpty()) {
+          val combined = Stroke(nextStrokeId++, strokes.flatMap { it.points })
+          val layouts = StaffLayouts.compute(canvasSize.value.height, staffCount)
+          val note = fallbackRecognizer.recognize(
+            combined,
+            layouts,
+            canvasSize.value.width.toFloat()
+          )
+          if (note != null) {
+            notes.add(note.copy(id = nextNoteId++))
+          }
+        }
       } finally {
-        recognitionJobs.remove(stroke.id)
-        activeRecognitionCount.value = (activeRecognitionCount.value - 1).coerceAtLeast(0)
+        if (recognitionStarted) {
+          activeRecognitionCount.value = (activeRecognitionCount.value - 1).coerceAtLeast(0)
+        }
+        pendingRecognitionJob = null
       }
     }
-    recognitionJobs[stroke.id] = job
+    pendingRecognitionJob = job
   }
 
   fun updateZoom(value: Float) {
@@ -175,6 +198,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     recognitionDelayMs = delayMs.coerceIn(800, 2000)
   }
 
+  fun updateUseStylusOnly(value: Boolean) {
+    useStylusOnly = value
+  }
+
   fun clearAll() {
     playbackEngine.stop()
     isPlaying.value = false
@@ -182,8 +209,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     notes.clear()
     pendingStrokes.clear()
     currentStroke = null
-    recognitionJobs.values.forEach { it.cancel() }
-    recognitionJobs.clear()
+    pendingRecognitionJob?.cancel()
+    pendingRecognitionJob = null
     activeRecognitionCount.value = 0
   }
 

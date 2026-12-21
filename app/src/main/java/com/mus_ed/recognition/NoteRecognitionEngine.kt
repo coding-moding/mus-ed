@@ -15,7 +15,7 @@ class NoteRecognitionEngine(context: Context) : AutoCloseable {
     stroke: Stroke,
     layouts: List<StaffLayout>,
     canvasWidth: Float
-  ): Note {
+  ): Note? {
     return tflite.recognize(stroke, layouts, canvasWidth)
       ?: fallback.recognize(stroke, layouts, canvasWidth)
   }

@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -43,6 +44,10 @@ fun MultiStaffCanvas(
 
           var strokeActive = false
           var lastModel: Offset? = null
+          var pinching = false
+          var pinchPrevSpan = 0f
+          var pinchPrevZoom = 1f
+          var pinchCenterModel = Offset.Zero
 
           fun toModel(screen: Offset): Offset {
             val z = editor.zoom
@@ -75,7 +80,7 @@ fun MultiStaffCanvas(
               }
             }
 
-            if (positions.size == 1) {
+            if (positions.size == 1 && !editor.useStylusOnly) {
               val change = pressed.firstOrNull { c -> c.id in positions }
               if (change != null) {
                 val model = toModel(change.position)
@@ -89,6 +94,37 @@ fun MultiStaffCanvas(
                     editor.extendStroke(model)
                     lastModel = model
                   }
+                }
+              }
+            } else if (positions.size >= 2) {
+              val entries = positions.entries.toList()
+              if (entries.size >= 2) {
+                if (!pinching) {
+                  val p1 = entries[0].value
+                  val p2 = entries[1].value
+                  pinchCenterModel = Offset(
+                    (toModel(p1).x + toModel(p2).x) / 2f,
+                    (toModel(p1).y + toModel(p2).y) / 2f
+                  )
+                  pinchPrevSpan = (p2 - p1).getDistance().coerceAtLeast(1f)
+                  pinchPrevZoom = editor.zoom
+                  pinching = true
+                }
+                if (pinching) {
+                  val p1 = entries[0].value
+                  val p2 = entries[1].value
+                  val span = (p2 - p1).getDistance().coerceAtLeast(1f)
+                  val newZoom = (pinchPrevZoom * (span / pinchPrevSpan)).coerceIn(0.5f, 4f)
+                  editor.updateZoom(newZoom)
+                  val currentMidpoint = Offset((p1.x + p2.x) / 2f, (p1.y + p2.y) / 2f)
+                  editor.updatePan(
+                    Offset(
+                      currentMidpoint.x - pinchCenterModel.x * newZoom,
+                      currentMidpoint.y - pinchCenterModel.y * newZoom
+                    )
+                  )
+                  pinchPrevSpan = span
+                  pinchPrevZoom = newZoom
                 }
               }
             }
@@ -163,7 +199,12 @@ private fun DrawScope.drawNote(
   val top = y - headHeight / 2f
   val headSize = Size(headWidth, headHeight)
 
-  drawOval(color = Color.Black, topLeft = Offset(left, top), size = headSize)
+  drawOval(
+    color = Color.Black,
+    topLeft = Offset(left, top),
+    size = headSize,
+    style = Stroke(width = 2f)
+  )
 
   if (note.duration == NoteDuration.WHOLE) return
 
