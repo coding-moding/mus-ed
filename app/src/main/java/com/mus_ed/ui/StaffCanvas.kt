@@ -67,6 +67,14 @@ fun MultiStaffCanvas(
             val changes = event.changes
             val pressed = changes.filter { it.pressed }
 
+            changes.forEach { change ->
+              if (change.pressed) {
+                positions[change.id] = change.position
+              } else {
+                positions.remove(change.id)
+              }
+            }
+
             if (pressed.isEmpty()) {
               val current = editor.currentStroke
               if (current != null && current.points.size >= 2) {
@@ -74,14 +82,7 @@ fun MultiStaffCanvas(
               } else {
                 editor.cancelCurrentStroke()
               }
-            }
-
-            changes.forEach { change ->
-              if (change.pressed) {
-                positions[change.id] = change.position
-              } else {
-                positions.remove(change.id)
-              }
+              break
             }
 
             if (positions.size == 1) {

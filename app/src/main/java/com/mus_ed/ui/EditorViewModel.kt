@@ -13,8 +13,8 @@ import com.mus_ed.model.Note
 import com.mus_ed.model.Stroke
 import com.mus_ed.model.StaffLayouts
 import com.mus_ed.recognition.HeuristicNoteRecognizer
-import com.mus_ed.recognition.NoteRecognitionEngine
 import com.mus_ed.playback.PlaybackEngine
+import com.mus_ed.recognition.NoteRecognitionEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -52,15 +52,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
   private var nextStrokeId = 1L
   private var nextNoteId = 1L
-  private var pendingRecognitionJob: Job? = null
+  private var recognitionJob: Job? = null
 
   fun onCanvasSize(size: IntSize) {
     canvasSize.value = size
   }
 
   fun startStroke(position: Offset) {
-    pendingRecognitionJob?.cancel()
-    pendingRecognitionJob = null
     currentStroke = Stroke(nextStrokeId++, listOf(position))
   }
 
@@ -79,65 +77,49 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     val stroke = currentStroke ?: return
     currentStroke = null
     pendingStrokes.add(stroke)
-    scheduleRecognition()
+    ensureRecognitionLoop()
   }
 
-  private fun scheduleRecognition() {
-    pendingRecognitionJob?.cancel()
-    if (pendingStrokes.isEmpty()) return
-    val job = viewModelScope.launch {
-      var recognitionStarted = false
-      try {
-        if (recognitionDelayMs > 0 && editor.currentStroke == null) {
-          val remaining = recognitionDelayMs
-          while (remaining > 0 && editor.currentStroke == null) {
-            kotlinx.coroutines.delay(1)
-            remaining -= 1
-          }
-          if (remaining == 0) {
-            recognitionStarted = true
-          }
-        } else {
-          recognitionStarted = true
+  private fun ensureRecognitionLoop() {
+    if (recognitionJob?.isActive == true) return
+    recognitionJob = viewModelScope.launch {
+      while (true) {
+        while (pendingStrokes.isEmpty()) {
+          delay(50)
         }
-        activeRecognitionCount.value += 1
-        val strokes = pendingStrokes.toList()
-        pendingStrokes.clear()
-        if (strokes.isEmpty()) return@launch
-        val combined = Stroke(nextStrokeId++, strokes.flatMap { it.points })
-        val layouts = StaffLayouts.compute(canvasSize.value.height, staffCount)
-        val note = withContext(Dispatchers.Default) {
-          recognitionEngine.recognize(combined, layouts, canvasSize.value.width.toFloat())
-        }
-        if (note != null) {
-          notes.add(note.copy(id = nextNoteId++))
-        }
-      } catch (t: Throwable) {
-        if (recognitionStarted) {
-          activeRecognitionCount.value = (activeRecognitionCount.value - 1).coerceAtLeast(0)
-        }
-        val strokes = pendingStrokes.toList()
-        pendingStrokes.clear()
-        if (strokes.isNotEmpty()) {
-          val combined = Stroke(nextStrokeId++, strokes.flatMap { it.points })
-          val layouts = StaffLayouts.compute(canvasSize.value.height, staffCount)
-          val note = fallbackRecognizer.recognize(
-            combined,
-            layouts,
-            canvasSize.value.width.toFloat()
-          )
-          if (note != null) {
-            notes.add(note.copy(id = nextNoteId++))
+        var remaining = recognitionDelayMs
+        while (pendingStrokes.isNotEmpty()) {
+          if (currentStroke != null) {
+            remaining = recognitionDelayMs
+            delay(10)
+          } else if (remaining > 0) {
+            delay(10)
+            remaining -= 10
+          } else {
+            val strokes = pendingStrokes.toList()
+            pendingStrokes.clear()
+            if (strokes.isNotEmpty()) {
+              activeRecognitionCount.value += 1
+              try {
+                val combined = Stroke(nextStrokeId++, strokes.flatMap { it.points })
+                val layouts = StaffLayouts.compute(canvasSize.value.height, staffCount)
+                val note = withContext(Dispatchers.Default) {
+                  recognitionEngine.recognize(combined, layouts, canvasSize.value.width.toFloat())
+                } ?: fallbackRecognizer.recognize(combined, layouts, canvasSize.value.width.toFloat())
+                if (note != null) {
+                  notes.add(note.copy(id = nextNoteId++))
+                }
+              } catch (t: Throwable) {
+                // ignore
+              } finally {
+                activeRecognitionCount.value = (activeRecognitionCount.value - 1).coerceAtLeast(0)
+              }
+            }
+            remaining = recognitionDelayMs
           }
         }
-      } finally {
-        if (recognitionStarted) {
-          activeRecognitionCount.value = (activeRecognitionCount.value - 1).coerceAtLeast(0)
-        }
-        pendingRecognitionJob = null
       }
     }
-    pendingRecognitionJob = job
   }
 
   fun updateZoom(value: Float) {
@@ -219,12 +201,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     notes.clear()
     pendingStrokes.clear()
     currentStroke = null
-    pendingRecognitionJob?.cancel()
-    pendingRecognitionJob = null
+    recognitionJob?.cancel()
+    recognitionJob = null
     activeRecognitionCount.value = 0
   }
 
   override fun onCleared() {
+    recognitionJob?.cancel()
     playbackEngine.stop()
     recognitionEngine.close()
   }
