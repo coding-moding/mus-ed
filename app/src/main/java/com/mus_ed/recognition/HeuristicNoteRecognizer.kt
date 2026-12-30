@@ -30,11 +30,16 @@ class HeuristicNoteRecognizer {
     if ((maxY - minY) > heightLimit) return null
 
     val midi = StaffLayouts.midiForY(layout, centroid.y)
-    val loopWeight = loopConfidence(points)
+    val loopWeight = loopConfidence(nonVerticalPoints(points))
+    val isLoop = (loopWeight ?: 0f) >= 0.7f
+    val isStrokedRegion = loopWeight != null && !isLoop
     val duration = when {
       loopWeight != null && !verticalStroke -> NoteDuration.WHOLE
-      loopWeight != null && verticalStroke -> NoteDuration.QUARTER
-      verticalStroke -> NoteDuration.QUARTER
+      isLoop && verticalStroke -> NoteDuration.HALF
+      isStrokedRegion && verticalStroke -> NoteDuration.QUARTER
+      verticalStroke && points.size >= 20 -> NoteDuration.QUARTER
+      verticalStroke && points.size >= 10 -> NoteDuration.EIGHTH
+      verticalStroke -> NoteDuration.SIXTEENTH
       else -> return null
     }
     val startBeat = startBeatFor(centroid.x, canvasWidth)
@@ -72,6 +77,17 @@ class HeuristicNoteRecognizer {
     val cy = (minY + maxY) / 2f
     val minD2 = (d / 4f) * (d / 4f)
     val maxD2 = d * d
+    var allInner = true
+    for (p in points) {
+      val dx = p.x - cx
+      val dy = p.y - cy
+      val d2 = dx * dx + dy * dy
+      if (d2 >= minD2) {
+        allInner = false
+        break
+      }
+    }
+    if (allInner) return 0.5f
     for (p in points) {
       val dx = p.x - cx
       val dy = p.y - cy
@@ -79,6 +95,31 @@ class HeuristicNoteRecognizer {
       if (d2 < minD2 || d2 > maxD2) return null
     }
     return 0.8f
+  }
+
+  private fun nonVerticalPoints(points: List<Offset>): List<Offset> {
+    val n = points.size
+    if (n < 2) return points
+    val remove = BooleanArray(n)
+    var i = 0
+    while (i < n - 1) {
+      if (isVerticalSegment(points[i], points[i + 1])) {
+        var j = i
+        while (j + 1 < n && isVerticalSegment(points[j], points[j + 1])) j++
+        if (j - i >= 3) {
+          for (k in i..j) remove[k] = true
+        }
+        i = j
+      } else {
+        i++
+      }
+    }
+    val result = points.filterIndexed { index, _ -> !remove[index] }
+    return if (result.size >= 2) result else points
+  }
+
+  private fun isVerticalSegment(a: Offset, b: Offset): Boolean {
+    return abs(b.x - a.x) < 1f && abs(b.y - a.y) > 5f
   }
 
   private fun hasVerticalStroke(points: List<Offset>): Boolean {
